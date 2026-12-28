@@ -1,144 +1,40 @@
-<?= $this->extend('layouts/pengelola') ?>
-
-<?= $this->section('title') ?>Kelola Jadwal<?= $this->endSection() ?>
-
-<?= $this->section('content') ?>
-<?php
-$namaBulan = [
-    1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-    5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-    9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
-];
-$formatTgl = static function (string $date) use ($namaBulan): string {
-    $ts = strtotime($date);
-    return date('d', $ts) . ' ' . $namaBulan[(int) date('n', $ts)] . ' ' . date('Y', $ts);
-};
-$formatJam = static function (string $time): string {
-    return str_replace(':', '.', substr($time, 0, 5));
-};
-?>
-
+<?= $this->extend('layouts/admin') ?><?= $this->section('content') ?>
 <h1>Kelola Jadwal</h1>
-
-<form method="get" action="<?= site_url('pengelola/jadwal') ?>" class="filter-bar">
-    <select name="lapangan">
-        <option value="">Semua Lapangan</option>
-        <?php foreach ($lapangan as $lap): ?>
-            <option value="<?= esc($lap['id_lapangan']) ?>" <?= $filterLapangan === $lap['id_lapangan'] ? 'selected' : '' ?>>
-                <?= esc($lap['nama_lapangan']) ?>
-            </option>
-        <?php endforeach; ?>
-    </select>
-
-    <input type="date" name="tanggal" value="<?= esc($filterTanggal) ?>">
-    <button type="submit" class="btn btn-primary">Tampilkan</button>
-    <?php if ($filterLapangan !== '' || $filterTanggal !== ''): ?>
-        <a href="<?= site_url('pengelola/jadwal') ?>" class="btn">Reset</a>
-    <?php endif; ?>
-</form>
-
-<div class="table-wrap" style="margin-bottom: 24px;">
-    <table>
-        <thead>
-            <tr>
-                <th style="width: 60px;">No</th>
-                <th>Lapangan</th>
-                <th>Tanggal</th>
-                <th>Jam</th>
-                <th>Status</th>
-                <th style="width: 170px;">Aksi</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php if (empty($jadwal)): ?>
-                <tr>
-                    <td colspan="6" class="muted" style="text-align: center;">Belum ada data jadwal. Silakan tambah jadwal di form bawah.</td>
-                </tr>
-            <?php else: ?>
-                <?php foreach ($jadwal as $i => $row): ?>
-                    <?php $tersedia = $row['status'] === 'Tersedia'; ?>
-                    <tr>
-                        <td><?= $i + 1 ?></td>
-                        <td><?= esc($row['nama_lapangan']) ?></td>
-                        <td><?= esc($formatTgl($row['tanggal'])) ?></td>
-                        <td><?= esc($formatJam($row['jam_mulai'])) ?> - <?= esc($formatJam($row['jam_selesai'])) ?></td>
-                        <td>
-                            <span class="badge <?= $tersedia ? 'badge-tersedia' : 'badge-dibooking' ?>">
-                                <?= esc($row['status']) ?>
-                            </span>
-                        </td>
-                        <td>
-                            <div class="aksi-group">
-                                <?php if ($tersedia): ?>
-                                    <a href="<?= site_url('pengelola/jadwal?edit=' . rawurlencode($row['id_jadwal'])) ?>" class="btn">Ubah</a>
-                                    <form method="post" action="<?= site_url('pengelola/jadwal/hapus/' . rawurlencode($row['id_jadwal'])) ?>"
-                                          class="inline-form" onsubmit="return confirm('Hapus jadwal ini?');">
-                                        <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-danger">Hapus</button>
-                                    </form>
-                                <?php else: ?>
-                                    <button type="button" class="btn" disabled>Ubah</button>
-                                    <button type="button" class="btn" disabled>Hapus</button>
-                                <?php endif; ?>
-                            </div>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php endif; ?>
-        </tbody>
-    </table>
+<div class="panel table-wrap">
+    <table><thead>
+    <tr>
+        <th>No</th>
+        <th>Lapangan</th>
+        <th>Tanggal</th>
+        <th>Jam</th>
+        <th>Status</th>
+        <th>Aksi</th>
+    </tr>
+    </thead><tbody>
+        <?php foreach($rows as $i=>$r): ?><tr>
+            <td><?= $i+1 ?></td>
+            <td><?= esc($r['nama_lapangan']) ?></td>
+            <td><?= date('d M Y',strtotime($r['tanggal'])) ?></td>
+            <td><?= date('H.i',strtotime($r['jam_mulai'])) ?> - <?= date('H.i',strtotime($r['jam_selesai'])) ?></td>
+            <td><span class="status <?= $r['status']==='tersedia'?'green':'red' ?>"><?= esc($r['status']) ?></span></td>
+            <td><?php if($r['status']==='tersedia'): ?>
+                <a class="btn btn-outline btn-sm" href="<?= site_url('pengelola/jadwal?edit='.$r['id_jadwal']) ?>">Ubah</a>
+                <form style="display:inline" method="post" action="
+                <?= site_url('pengelola/jadwal/hapus/'.$r['id_jadwal']) ?>" onsubmit="return confirm('Hapus jadwal ini?')">
+                <?= csrf_field() ?><button class="btn btn-danger btn-sm">Hapus</button>
+                </form>
+                <?php else: ?>—<?php endif ?></td></tr>
+                    <?php endforeach ?>
+    </tbody></table></div>
+<?php $edit = $editJadwal ?? null; ?>
+<form class="panel" method="post" action="<?= $edit ? site_url('pengelola/jadwal/update/'.$edit['id_jadwal']) : site_url('pengelola/jadwal/simpan') ?>"><?= csrf_field() ?>
+<h3><?= $edit ? 'Form Ubah Jadwal' : 'Form Tambah Jadwal' ?></h3>
+<div class="form-grid">
+<div><label>Lapangan</label><select name="id_lapangan" required><option value="">Pilih</option><?php foreach($lapangan as $l): ?><option value="<?= esc($l['id_lapangan']) ?>" <?= old('id_lapangan', $edit['id_lapangan'] ?? '') === $l['id_lapangan'] ? 'selected' : '' ?>><?= esc($l['nama_lapangan']) ?></option><?php endforeach ?></select></div>
+<div><label>Tanggal</label><input type="date" name="tanggal" <?= $edit ? '' : 'min="'.date('Y-m-d').'"' ?> value="<?= esc(old('tanggal', $edit['tanggal'] ?? '')) ?>" required></div>
+<div><label>Jam Mulai</label><input type="time" name="jam_mulai" value="<?= esc(old('jam_mulai', isset($edit['jam_mulai']) ? substr($edit['jam_mulai'],0,5) : '')) ?>" required></div>
+<div><label>Jam Selesai</label><input type="time" name="jam_selesai" value="<?= esc(old('jam_selesai', isset($edit['jam_selesai']) ? substr($edit['jam_selesai'],0,5) : '')) ?>" required></div>
 </div>
-
-<div class="panel">
-    <h2><?= $editJadwal ? 'Ubah Jadwal' : 'Tambah Jadwal' ?></h2>
-    <form method="post" action="<?= $editJadwal
-        ? site_url('pengelola/jadwal/update/' . rawurlencode($editJadwal['id_jadwal']))
-        : site_url('pengelola/jadwal/simpan') ?>">
-        <?= csrf_field() ?>
-
-        <div class="form-grid">
-            <div class="form-group">
-                <label for="id_lapangan">Lapangan</label>
-                <select id="id_lapangan" name="id_lapangan" required>
-                    <option value="">Pilih Lapangan</option>
-                    <?php $selectedLap = (string) old('id_lapangan', $editJadwal['id_lapangan'] ?? ''); ?>
-                    <?php foreach ($lapangan as $lap): ?>
-                        <option value="<?= esc($lap['id_lapangan']) ?>" <?= $selectedLap === $lap['id_lapangan'] ? 'selected' : '' ?>>
-                            <?= esc($lap['nama_lapangan']) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="tanggal">Tanggal</label>
-                <input type="date" id="tanggal" name="tanggal"
-                       value="<?= esc((string) old('tanggal', $editJadwal['tanggal'] ?? '')) ?>" required>
-            </div>
-
-            <div class="form-group">
-                <label for="jam_mulai">Jam Mulai</label>
-                <input type="time" id="jam_mulai" name="jam_mulai"
-                       value="<?= esc((string) old('jam_mulai', isset($editJadwal['jam_mulai']) ? substr($editJadwal['jam_mulai'], 0, 5) : '')) ?>" required>
-            </div>
-
-            <div class="form-group">
-                <label for="jam_selesai">Jam Selesai</label>
-                <input type="time" id="jam_selesai" name="jam_selesai"
-                       value="<?= esc((string) old('jam_selesai', isset($editJadwal['jam_selesai']) ? substr($editJadwal['jam_selesai'], 0, 5) : '')) ?>" required>
-            </div>
-        </div>
-
-        <p class="muted" style="margin: 0 0 12px;">Tips: untuk slot sampai tengah malam (misalnya 21.00 - 00.00), isi Jam Selesai dengan <strong>00:00</strong>.</p>
-
-        <div class="form-actions">
-            <?php if ($editJadwal): ?>
-                <a href="<?= site_url('pengelola/jadwal') ?>" class="btn">Batal</a>
-            <?php else: ?>
-                <button type="reset" class="btn">Batal</button>
-            <?php endif; ?>
-            <button type="submit" class="btn btn-primary">Simpan</button>
-        </div>
-    </form>
-</div>
-<?= $this->endSection() ?>
+<button class="btn btn-dark"><?= $edit ? 'Simpan Perubahan' : 'Simpan Jadwal' ?></button>
+<?php if ($edit): ?><a class="btn btn-outline" href="<?= site_url('pengelola/jadwal') ?>">Batal</a><?php endif ?>
+</form><?= $this->endSection() ?>

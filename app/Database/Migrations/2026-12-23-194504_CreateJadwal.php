@@ -29,7 +29,7 @@ class CreateJadwal extends Migration
             'status' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 20,
-                'default'    => 'Tersedia',
+                'default'    => 'tersedia',
             ],
         ]);
 

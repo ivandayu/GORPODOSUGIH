@@ -5,6 +5,8 @@ namespace App\Controllers;
 use App\Models\JadwalModel;
 use App\Models\LapanganModel;
 use App\Models\PembayaranModel;
+use App\Models\PemesananModel;
+use CodeIgniter\Exceptions\PageNotFoundException;
 use Config\Database;
 
 class Pengelola extends BaseController
@@ -27,36 +29,26 @@ class Pengelola extends BaseController
         $rowPemasukkan = $db->table('pemesanan p')
             ->selectSum('p.total_harga', 'total')
             ->join('jadwal j', 'j.id_jadwal = p.id_jadwal')
-            ->where('p.status_pemesanan', 'Terkonfirmasi')
+            ->where('p.status_pemesanan', 'terkonfirmasi')
             ->where('j.tanggal >=', $bulanAwal)
             ->where('j.tanggal <=', $bulanAkhir)
             ->get()
             ->getRowArray();
 
         return view('pengelola/dashboard', [
-            'activeMenu'         => 'dashboard',
-            'jumlahMenunggu'     => count($menungguValidasi),
-            'pemesananHariIni'   => $pemesananHariIni,
-            'pemasukkanBulanIni' => (float) ($rowPemasukkan['total'] ?? 0),
-            'menungguValidasi'   => array_slice($menungguValidasi, 0, 5),
+            'menunggu' => count($menungguValidasi),
+            'hari'     => $pemesananHariIni,
+            'bulan'    => ['total_harga' => (float) ($rowPemasukkan['total'] ?? 0)],
+            'antrian'  => array_slice($menungguValidasi, 0, 6),
         ]);
     }
 
     public function lapangan()
     {
         $lapanganModel = new LapanganModel();
-        $daftar        = $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll();
-
-        $editId       = session()->getFlashdata('edit_lapangan_id') ?? $this->request->getGet('edit');
-        $editLapangan = null;
-        if (is_string($editId) && $editId !== '') {
-            $editLapangan = $lapanganModel->find($editId);
-        }
 
         return view('pengelola/lapangan', [
-            'activeMenu'   => 'lapangan',
-            'lapangan'     => $daftar,
-            'editLapangan' => $editLapangan,
+            'rows' => $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll(),
         ]);
     }
 
@@ -110,28 +102,19 @@ class Pengelola extends BaseController
         $lapanganModel = new LapanganModel();
         $jadwalModel   = new JadwalModel();
 
-        $filterLapangan = trim((string) $this->request->getGet('lapangan'));
-        $filterTanggal  = trim((string) $this->request->getGet('tanggal'));
-
         $editId     = session()->getFlashdata('edit_jadwal_id') ?? $this->request->getGet('edit');
         $editJadwal = null;
         if (is_string($editId) && $editId !== '') {
             $row = $jadwalModel->find($editId);
-            if ($row && $row['status'] === 'Tersedia') {
+            if ($row && $row['status'] === 'tersedia') {
                 $editJadwal = $row;
             }
         }
 
         return view('pengelola/jadwal', [
-            'activeMenu'     => 'jadwal',
-            'lapangan'       => $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll(),
-            'jadwal'         => $jadwalModel->getJadwalWithLapangan(
-                $filterLapangan !== '' ? $filterLapangan : null,
-                $filterTanggal !== '' ? $filterTanggal : null
-            ),
-            'filterLapangan' => $filterLapangan,
-            'filterTanggal'  => $filterTanggal,
-            'editJadwal'     => $editJadwal,
+            'rows'       => $jadwalModel->getJadwalWithLapangan(),
+            'lapangan'   => $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll(),
+            'editJadwal' => $editJadwal,
         ]);
     }
 
@@ -159,7 +142,7 @@ class Pengelola extends BaseController
             'tanggal'     => $validated['tanggal'],
             'jam_mulai'   => $validated['jam_mulai'],
             'jam_selesai' => $validated['jam_selesai'],
-            'status'      => 'Tersedia',
+            'status'      => 'tersedia',
         ]);
 
         return redirect()->to('/pengelola/jadwal')->with('success', 'Jadwal baru berhasil ditambahkan.');
@@ -174,7 +157,7 @@ class Pengelola extends BaseController
             return redirect()->to('/pengelola/jadwal')->with('error', 'Data jadwal tidak ditemukan.');
         }
 
-        if ($existing['status'] !== 'Tersedia') {
+        if ($existing['status'] !== 'tersedia') {
             return redirect()->to('/pengelola/jadwal')->with('error', 'Jadwal yang sedang dibooking tidak dapat diubah.');
         }
 
@@ -218,7 +201,7 @@ class Pengelola extends BaseController
             return redirect()->to('/pengelola/jadwal')->with('error', 'Data jadwal tidak ditemukan.');
         }
 
-        if ($existing['status'] !== 'Tersedia') {
+        if ($existing['status'] !== 'tersedia') {
             return redirect()->to('/pengelola/jadwal')->with('error', 'Jadwal yang sedang dibooking tidak dapat dihapus.');
         }
 
@@ -232,6 +215,193 @@ class Pengelola extends BaseController
         $jadwalModel->delete($id);
 
         return redirect()->to('/pengelola/jadwal')->with('success', 'Jadwal berhasil dihapus.');
+    }
+
+    public function pemesanan()
+    {
+        $pemesananModel = new PemesananModel();
+
+        return view('pengelola/pemesanan', [
+            'rows' => $pemesananModel->getAllWithDetail(),
+        ]);
+    }
+
+    public function batalkan(string $id)
+    {
+        $alasan = trim((string) $this->request->getPost('alasan_pembatalan'));
+        if ($alasan === '') {
+            return redirect()->to('/pengelola/pemesanan')->with('error', 'Alasan pembatalan wajib diisi.');
+        }
+        if (mb_strlen($alasan) > 255) {
+            return redirect()->to('/pengelola/pemesanan')->with('error', 'Alasan pembatalan maksimal 255 karakter.');
+        }
+
+        $db = Database::connect();
+        $db->transBegin();
+
+        $pemesanan = $db->table('pemesanan')->where('id_pemesanan', $id)->get()->getRowArray();
+        if (! $pemesanan) {
+            $db->transRollback();
+
+            return redirect()->to('/pengelola/pemesanan')->with('error', 'Pesanan tidak ditemukan.');
+        }
+
+        // Pembatalan manual hanya untuk pesanan yang belum dibayar atau pembayarannya ditolak.
+        if (! in_array($pemesanan['status_pemesanan'], ['menunggu_pembayaran', 'ditolak'], true)) {
+            $db->transRollback();
+
+            return redirect()->to('/pengelola/pemesanan')
+                ->with('error', 'Pesanan hanya dapat dibatalkan saat berstatus menunggu pembayaran atau ditolak.');
+        }
+
+        $db->table('pemesanan')->where('id_pemesanan', $id)->update([
+            'status_pemesanan'  => 'dibatalkan',
+            'alasan_pembatalan' => $alasan,
+        ]);
+
+        // Slot dibuka kembali agar bisa dipesan penyewa lain.
+        $db->table('jadwal')->where('id_jadwal', $pemesanan['id_jadwal'])->update(['status' => 'tersedia']);
+
+        if ($db->transStatus() === false) {
+            $db->transRollback();
+
+            return redirect()->to('/pengelola/pemesanan')->with('error', 'Gagal membatalkan pesanan. Silakan coba lagi.');
+        }
+
+        $db->transCommit();
+
+        return redirect()->to('/pengelola/pemesanan')->with('success', 'Pesanan dibatalkan dan slot tersedia kembali.');
+    }
+
+    public function validasi()
+    {
+        $pembayaranModel = new PembayaranModel();
+
+        return view('pengelola/validasi', [
+            'rows' => $pembayaranModel->getMenungguValidasi(),
+        ]);
+    }
+
+    public function prosesValidasi(string $id)
+    {
+        $aksi   = (string) $this->request->getPost('aksi');
+        $alasan = trim((string) $this->request->getPost('alasan_penolakan'));
+
+        if (! in_array($aksi, ['setuju', 'tolak'], true)) {
+            return redirect()->to('/pengelola/validasi')->with('error', 'Aksi validasi tidak dikenal.');
+        }
+        if ($aksi === 'tolak' && $alasan === '') {
+            return redirect()->to('/pengelola/validasi')->with('error', 'Alasan penolakan wajib diisi.');
+        }
+        if (mb_strlen($alasan) > 255) {
+            return redirect()->to('/pengelola/validasi')->with('error', 'Alasan penolakan maksimal 255 karakter.');
+        }
+
+        $db    = Database::connect();
+        $bayar = $db->table('pembayaran')->where('id_pembayaran', $id)->get()->getRowArray();
+        if (! $bayar) {
+            return redirect()->to('/pengelola/validasi')->with('error', 'Data pembayaran tidak ditemukan.');
+        }
+        if ($bayar['status_pembayaran'] !== 'menunggu_validasi') {
+            return redirect()->to('/pengelola/validasi')->with('error', 'Pembayaran ini sudah diproses.');
+        }
+
+        $setuju       = $aksi === 'setuju';
+        $statusBayar  = $setuju ? 'lunas' : 'ditolak';
+        $statusPesan  = $setuju ? 'terkonfirmasi' : 'ditolak';
+
+        $db->transBegin();
+
+        // Syarat status memastikan pembayaran yang sama tidak diproses dua kali.
+        $db->table('pembayaran')
+            ->where('id_pembayaran', $id)
+            ->where('status_pembayaran', 'menunggu_validasi')
+            ->update([
+                'id_pengelola'      => (string) session('user_id'),
+                'status_pembayaran' => $statusBayar,
+                'alasan_penolakan'  => $setuju ? null : $alasan,
+                'waktu_validasi'    => date('Y-m-d H:i:s'),
+            ]);
+
+        if ($db->affectedRows() !== 1) {
+            $db->transRollback();
+
+            return redirect()->to('/pengelola/validasi')->with('error', 'Pembayaran ini sudah diproses.');
+        }
+
+        // Bila ditolak, slot tetap terkunci supaya penyewa bisa mengunggah ulang bukti.
+        // Slot baru dibuka kembali jika Pengelola membatalkan pesanan secara manual.
+        $db->table('pemesanan')
+            ->where('id_pemesanan', $bayar['id_pemesanan'])
+            ->update(['status_pemesanan' => $statusPesan]);
+
+        if ($db->transStatus() === false) {
+            $db->transRollback();
+
+            return redirect()->to('/pengelola/validasi')->with('error', 'Gagal memproses validasi. Silakan coba lagi.');
+        }
+
+        $db->transCommit();
+
+        return redirect()->to('/pengelola/validasi')->with(
+            'success',
+            $setuju ? 'Pembayaran disetujui, pesanan terkonfirmasi.' : 'Pembayaran ditolak, penyewa dapat mengunggah ulang bukti.'
+        );
+    }
+
+    public function lihatBukti(string $namaFile)
+    {
+        $safeName = basename($namaFile);
+
+        // Hanya berkas yang tercatat di tabel pembayaran yang boleh dibuka.
+        $tercatat = Database::connect()->table('pembayaran')
+            ->where('bukti_pembayaran', $safeName)
+            ->countAllResults();
+        if ($tercatat === 0) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $path = WRITEPATH . 'uploads/bukti/' . $safeName;
+        if (! is_file($path)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime  = $finfo->file($path) ?: 'application/octet-stream';
+
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setBody((string) file_get_contents($path));
+    }
+
+    public function laporan()
+    {
+        $awal  = $this->validDateOr((string) $this->request->getGet('awal'), date('Y-m-01'));
+        $akhir = $this->validDateOr((string) $this->request->getGet('akhir'), date('Y-m-t'));
+
+        if ($awal > $akhir) {
+            [$awal, $akhir] = [$akhir, $awal];
+        }
+
+        $pemesananModel = new PemesananModel();
+        $rows           = $pemesananModel->getLaporanTransaksi($awal, $akhir);
+        $total          = array_sum(array_column($rows, 'total_harga'));
+
+        return view('pengelola/laporan', [
+            'rows'  => $rows,
+            'total' => $total,
+            'awal'  => $awal,
+            'akhir' => $akhir,
+        ]);
+    }
+
+    private function validDateOr(string $value, string $default): string
+    {
+        $value = trim($value);
+        $dt    = \DateTime::createFromFormat('Y-m-d', $value);
+
+        return ($dt && $dt->format('Y-m-d') === $value) ? $value : $default;
     }
 
     private function validateJadwalInput(): array

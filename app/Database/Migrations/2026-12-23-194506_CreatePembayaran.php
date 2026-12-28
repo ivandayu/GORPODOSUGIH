@@ -36,7 +36,7 @@ class CreatePembayaran extends Migration
             'status_pembayaran' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 30,
-                'default'    => 'Menunggu Validasi',
+                'default'    => 'menunggu_validasi',
             ],
             'alasan_penolakan' => [
                 'type'       => 'VARCHAR',

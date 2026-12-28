@@ -118,7 +118,7 @@ class PemesananModel extends Model
             JOIN penyewa py ON py.id_penyewa = p.id_penyewa
             JOIN jadwal j ON j.id_jadwal = p.id_jadwal
             JOIN lapangan l ON l.id_lapangan = j.id_lapangan
-            WHERE p.status_pemesanan = 'Terkonfirmasi'
+            WHERE p.status_pemesanan = 'terkonfirmasi'
               AND j.tanggal BETWEEN ? AND ?
             ORDER BY j.tanggal ASC, j.jam_mulai ASC
         ";

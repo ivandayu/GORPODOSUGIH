@@ -16,18 +16,18 @@ class Penyewa extends BaseController
         $lapanganModel = new LapanganModel();
         $jadwalModel   = new JadwalModel();
 
-        $filterLapangan = trim((string) $this->request->getGet('lapangan'));
-        $filterTanggal  = trim((string) $this->request->getGet('tanggal'));
+        // Tanggal dipilih penyewa; bila kosong atau tidak valid, tampilkan hari ini.
+        $tanggal = trim((string) $this->request->getGet('tanggal'));
+        $dt      = \DateTime::createFromFormat('Y-m-d', $tanggal);
+        if (! $dt || $dt->format('Y-m-d') !== $tanggal) {
+            $tanggal = date('Y-m-d');
+        }
 
         return view('penyewa/jadwal', [
-            'activeMenu'     => 'jadwal',
-            'lapangan'       => $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll(),
-            'jadwal'         => $jadwalModel->getJadwalWithLapangan(
-                $filterLapangan !== '' ? $filterLapangan : null,
-                $filterTanggal !== '' ? $filterTanggal : null
-            ),
-            'filterLapangan' => $filterLapangan,
-            'filterTanggal'  => $filterTanggal,
+            'title'    => 'Jadwal Lapangan',
+            'tanggal'  => $tanggal,
+            'lapangan' => $lapanganModel->orderBy('id_lapangan', 'ASC')->findAll(),
+            'jadwal'   => $jadwalModel->getJadwalWithLapangan(null, $tanggal),
         ]);
     }
 
@@ -52,8 +52,8 @@ class Penyewa extends BaseController
         // Kunci slot secara atomik agar tidak bentrok / double booking
         $db->table('jadwal')
             ->where('id_jadwal', $idJadwal)
-            ->where('status', 'Tersedia')
-            ->update(['status' => 'Dibooking']);
+            ->where('status', 'tersedia')
+            ->update(['status' => 'dibooking']);
 
         if ($db->affectedRows() !== 1) {
             $db->transRollback();
@@ -82,7 +82,7 @@ class Penyewa extends BaseController
             'id_jadwal'         => $idJadwal,
             'waktu_pesan'       => date('Y-m-d H:i:s'),
             'total_harga'       => $jadwal['harga_per_sesi'],
-            'status_pemesanan'  => 'Menunggu Bayar',
+            'status_pemesanan'  => 'menunggu_pembayaran',
             'alasan_pembatalan' => null,
         ]);
 
@@ -116,13 +116,13 @@ class Penyewa extends BaseController
             return redirect()->to('/penyewa/riwayat')->with('error', 'Data pemesanan tidak ditemukan.');
         }
 
-        if (! in_array($pemesanan['status_pemesanan'], ['Menunggu Bayar', 'Ditolak'], true)) {
+        if (! in_array($pemesanan['status_pemesanan'], ['menunggu_pembayaran', 'ditolak'], true)) {
             return redirect()->to('/penyewa/riwayat')
                 ->with('error', 'Pemesanan ini tidak memerlukan unggah bukti pembayaran.');
         }
 
         $lastPembayaran = null;
-        if ($pemesanan['status_pemesanan'] === 'Ditolak') {
+        if ($pemesanan['status_pemesanan'] === 'ditolak') {
             $lastPembayaran = $db->table('pembayaran')
                 ->where('id_pemesanan', $idPemesanan)
                 ->orderBy('waktu_unggah', 'DESC')
@@ -133,15 +133,9 @@ class Penyewa extends BaseController
         }
 
         return view('penyewa/pembayaran', [
-            'activeMenu'     => 'riwayat',
-            'pemesanan'      => $pemesanan,
-            'lastPembayaran' => $lastPembayaran,
-            // Ganti dengan data rekening asli GOR Podosugih
-            'rekening'       => [
-                'bank'      => '[Nama Bank GOR]',
-                'nomor'     => '[Nomor Rekening GOR]',
-                'atas_nama' => '[Atas Nama Pengelola]',
-            ],
+            'title'      => 'Pembayaran',
+            'pesanan'    => $pemesanan,
+            'pembayaran' => $lastPembayaran,
         ]);
     }
 
@@ -160,7 +154,7 @@ class Penyewa extends BaseController
             return redirect()->to('/penyewa/riwayat')->with('error', 'Data pemesanan tidak ditemukan.');
         }
 
-        if (! in_array($pemesanan['status_pemesanan'], ['Menunggu Bayar', 'Ditolak'], true)) {
+        if (! in_array($pemesanan['status_pemesanan'], ['menunggu_pembayaran', 'ditolak'], true)) {
             return redirect()->to('/penyewa/riwayat')
                 ->with('error', 'Pemesanan ini tidak dapat diunggah ulang pembayarannya.');
         }
@@ -212,7 +206,7 @@ class Penyewa extends BaseController
             'bukti_pembayaran'  => $newName,
             'nominal_transfer'  => (float) $this->request->getPost('nominal_transfer'),
             'waktu_unggah'      => date('Y-m-d H:i:s'),
-            'status_pembayaran' => 'Menunggu Validasi',
+            'status_pembayaran' => 'menunggu_validasi',
             'alasan_penolakan'  => null,
             'waktu_validasi'    => null,
         ]);
@@ -220,7 +214,7 @@ class Penyewa extends BaseController
         $updated = $db->table('pemesanan')
             ->where('id_pemesanan', $idPemesanan)
             ->where('id_penyewa', $idPenyewa)
-            ->update(['status_pemesanan' => 'Menunggu Validasi']);
+            ->update(['status_pemesanan' => 'menunggu_validasi']);
 
         if (! $inserted || ! $updated || $db->transStatus() === false) {
             $db->transRollback();
@@ -242,37 +236,10 @@ class Penyewa extends BaseController
     {
         $pemesananModel = new PemesananModel();
         $idPenyewa      = (string) session('user_id');
-        $riwayat        = $pemesananModel->getRiwayatByPenyewa($idPenyewa);
-
-        // Lampirkan detail pembayaran terakhir (bukti, nominal, waktu unggah) untuk modal Detail
-        if (! empty($riwayat)) {
-            $ids  = array_column($riwayat, 'id_pemesanan');
-            $rows = Database::connect()->table('pembayaran')
-                ->whereIn('id_pemesanan', $ids)
-                ->orderBy('waktu_unggah', 'DESC')
-                ->orderBy('id_pembayaran', 'DESC')
-                ->get()
-                ->getResultArray();
-
-            $latestBayar = [];
-            foreach ($rows as $b) {
-                if (! isset($latestBayar[$b['id_pemesanan']])) {
-                    $latestBayar[$b['id_pemesanan']] = $b;
-                }
-            }
-
-            foreach ($riwayat as &$item) {
-                $b = $latestBayar[$item['id_pemesanan']] ?? null;
-                $item['bukti_pembayaran'] = $b['bukti_pembayaran'] ?? null;
-                $item['nominal_transfer'] = $b['nominal_transfer'] ?? null;
-                $item['waktu_unggah']     = $b['waktu_unggah'] ?? null;
-            }
-            unset($item);
-        }
 
         return view('penyewa/riwayat', [
-            'activeMenu' => 'riwayat',
-            'riwayat'    => $riwayat,
+            'title' => 'Riwayat Pemesanan',
+            'rows'  => $pemesananModel->getRiwayatByPenyewa($idPenyewa),
         ]);
     }
 

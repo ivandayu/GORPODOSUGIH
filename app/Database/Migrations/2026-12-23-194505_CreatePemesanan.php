@@ -31,7 +31,7 @@ class CreatePemesanan extends Migration
             'status_pemesanan' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 30,
-                'default'    => 'Menunggu Bayar',
+                'default'    => 'menunggu_pembayaran',
             ],
             'alasan_pembatalan' => [
                 'type'       => 'VARCHAR',

@@ -10,10 +10,12 @@ $routes->get('login', 'Auth::login');
 $routes->post('login', 'Auth::attemptLogin');
 $routes->get('register', 'Auth::register');
 $routes->post('register', 'Auth::attemptRegister');
+$routes->get('logout', 'Auth::logout');
 $routes->post('logout', 'Auth::logout');
 
 // Grup khusus Penyewa
 $routes->group('penyewa', ['filter' => 'auth:penyewa'], static function ($routes) {
+    $routes->get('/', 'Penyewa::jadwal');
     $routes->get('jadwal', 'Penyewa::jadwal');
     $routes->post('pesan', 'Penyewa::pesan');
     $routes->get('pembayaran/(:segment)', 'Penyewa::pembayaran/$1');
@@ -24,6 +26,7 @@ $routes->group('penyewa', ['filter' => 'auth:penyewa'], static function ($routes
 
 // Grup khusus Pengelola
 $routes->group('pengelola', ['filter' => 'auth:pengelola'], static function ($routes) {
+    $routes->get('/', 'Pengelola::dashboard');
     $routes->get('dashboard', 'Pengelola::dashboard');
 
     // Data Lapangan (hanya ubah)
@@ -36,14 +39,15 @@ $routes->group('pengelola', ['filter' => 'auth:pengelola'], static function ($ro
     $routes->post('jadwal/update/(:segment)', 'Pengelola::updateJadwal/$1');
     $routes->post('jadwal/hapus/(:segment)', 'Pengelola::deleteJadwal/$1');
 
-    // Placeholder tahap berikutnya
-    $routes->get('pemesanan', static function () {
-        return 'Halaman Data Pemesanan sedang disiapkan. <a href="' . site_url('pengelola/dashboard') . '">Kembali ke Dashboard</a>';
-    });
-    $routes->get('validasi', static function () {
-        return 'Halaman Validasi Pembayaran sedang disiapkan. <a href="' . site_url('pengelola/dashboard') . '">Kembali ke Dashboard</a>';
-    });
-    $routes->get('laporan', static function () {
-        return 'Halaman Laporan Transaksi sedang disiapkan. <a href="' . site_url('pengelola/dashboard') . '">Kembali ke Dashboard</a>';
-    });
+    // Data Pemesanan + pembatalan manual oleh Pengelola
+    $routes->get('pemesanan', 'Pengelola::pemesanan');
+    $routes->post('pemesanan/batal/(:segment)', 'Pengelola::batalkan/$1');
+
+    // Validasi Pembayaran
+    $routes->get('validasi', 'Pengelola::validasi');
+    $routes->post('validasi/(:segment)', 'Pengelola::prosesValidasi/$1');
+    $routes->get('bukti/(:segment)', 'Pengelola::lihatBukti/$1');
+
+    // Laporan Transaksi
+    $routes->get('laporan', 'Pengelola::laporan');
 });

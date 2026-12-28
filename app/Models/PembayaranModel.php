@@ -51,7 +51,7 @@ class PembayaranModel extends Model
             JOIN penyewa py ON py.id_penyewa = p.id_penyewa
             JOIN jadwal j ON j.id_jadwal = p.id_jadwal
             JOIN lapangan l ON l.id_lapangan = j.id_lapangan
-            WHERE pb.status_pembayaran = 'Menunggu Validasi'
+            WHERE pb.status_pembayaran = 'menunggu_validasi'
             ORDER BY pb.waktu_unggah ASC
         ";
 
